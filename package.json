@@ -15,11 +15,11 @@
     "check": "pnpm lint && pnpm fmt:check && pnpm validate:offline && pnpm test"
   },
   "devDependencies": {
-    "@vitest/coverage-v8": "^5.1.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "ajv": "^8.20.0",
-    "oxfmt": "^0.79.0",
-    "oxlint": "^1.94.0",
-    "vitest": "^5.1.1"
+    "oxfmt": "^0.80.0",
+    "oxlint": "^1.95.0",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=24"
