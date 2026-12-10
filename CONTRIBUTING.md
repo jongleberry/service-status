@@ -21,6 +21,7 @@ The most useful contributions are to the directory: [`services.json`](plugins/se
    ```
 
    CI runs the same live check on every PR that changes `services.json`.
+
 4. Regenerate the skills index and commit it with your change. Do this after changing any file under `plugins/service-status/skills`, `services.json` included. CI fails when `plugins/service-status/skills/index.json` is stale. Download the pinned generator outside the repo, then run it:
 
    ```sh
