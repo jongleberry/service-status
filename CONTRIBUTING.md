@@ -25,8 +25,12 @@ The most useful contributions are to the directory: [`services.json`](plugins/se
 4. Regenerate the skills index and commit it with your change. Do this after changing any file under `plugins/service-status/skills`, `services.json` included. CI fails when `plugins/service-status/skills/index.json` is stale. Download the pinned generator outside the repo, then run it:
 
    ```sh
-   curl -fsSLo "$TMPDIR/skills_index.py" https://raw.githubusercontent.com/jongleberry/ratchet-stack/094fb31dbaefc1ee31b77a5b9f1d55e538cdc85f/.github/actions/skills-index/skills_index.py
-   python3 "$TMPDIR/skills_index.py" plugins/service-status/skills
+   (
+     tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/skills-index.XXXXXX") || exit 1
+     trap 'rm -rf "$tmp_dir"' EXIT
+     curl -fsSLo "$tmp_dir/skills_index.py" https://raw.githubusercontent.com/jongleberry/ratchet-stack/094fb31dbaefc1ee31b77a5b9f1d55e538cdc85f/.github/actions/skills-index/skills_index.py &&
+       python3 -I "$tmp_dir/skills_index.py" plugins/service-status/skills
+   )
    ```
 
 Rules:
