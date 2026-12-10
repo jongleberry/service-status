@@ -1,0 +1,15 @@
+{
+  "skills": [
+    {
+      "name": "service-status",
+      "files": [
+        "SKILL.md",
+        "references/adapters.md",
+        "references/scenarios.md",
+        "services.json",
+        "services.schema.json"
+      ],
+      "version": "fc177624836da58a"
+    }
+  ]
+}
