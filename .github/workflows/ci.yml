@@ -45,6 +45,20 @@ jobs:
         with:
           use_oidc: true
 
+  skills-index:
+    name: skills index is current
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jongleberry/ratchet-stack/.github/actions/skills-index@094fb31dbaefc1ee31b77a5b9f1d55e538cdc85f # main
+        with:
+          dirs: plugins/service-status/skills
+
   # Live check of every status URL. Only runs when the directory changes, so a
   # vendor's own outage can't block unrelated PRs.
   directory-ping:
