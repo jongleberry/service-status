@@ -20,6 +20,7 @@ describe("classify", () => {
       "http-5xx",
     ],
     ["git fetch", "fatal: the remote end hung up unexpectedly\nfatal: early EOF", "git-rpc"],
+    ["gh api graphql", "gh: HTTP 502", "http-5xx"],
     ["gh pr view 123", "HTTP 502: Bad Gateway (https://api.github.com/graphql)", "http-5xx"],
     [
       "pnpm install",
@@ -54,6 +55,7 @@ describe("classify", () => {
   });
 
   it.each([
+    ["gh api graphql", "Issue body\nThe page returns HTTP 500", "quoted-content"],
     [
       "git push",
       "fatal: unable to access: Could not resolve host: github.com (Operation not permitted)",

@@ -71,7 +71,7 @@ const LOCAL_ONLY_SEGMENT =
 // Commands that print text people wrote: issue and PR bodies, comments, diffs,
 // commit messages, file contents. That text often quotes old errors.
 const CONTENT_READERS =
-  /(?:^|[\s;&|(])(?:gh\s+(?:issue|pr)\s+(?:view|list|diff)|gh\s+search\s+(?:issues|prs|code|commits)|gh\s+api\b[^;&|\n]*?\/(?:issues|pulls|comments|contents|commits|compare|readme)\b[^;&|\n]*|git(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?|-[pP]))*\s+(?:diff|show|log|blame|grep))(?=$|[\s;&|)])/;
+  /(?:^|[\s;&|(])(?:gh\s+(?:issue|pr)\s+(?:view|list|diff)|gh\s+search\s+(?:issues|prs|code|commits)|gh\s+api\s+graphql|gh\s+api\b[^;&|\n]*?\/(?:issues|pulls|comments|contents|commits|compare|readme)\b[^;&|\n]*|git(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?|-[pP]))*\s+(?:diff|show|log|blame|grep))(?=$|[\s;&|)])/;
 
 // A failing gh or git prints its own error instead of the content, so the
 // error is the first output line: `HTTP 502: Bad Gateway (...)`, `gh: ...`,
