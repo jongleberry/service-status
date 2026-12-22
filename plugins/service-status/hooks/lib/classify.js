@@ -79,7 +79,7 @@ const GH_API_READERS =
 // gh api can print the response body without a newline before its diagnostic.
 // Require a complete-looking JSON or HTML body and a final, unquoted gh error.
 const GH_API_FAILURE =
-  /^\s*(?:\{.*\}|\[.*\]|<.*<\/[a-zA-Z0-9]+>)\s*(gh: [^\r\n]+ \(HTTP 5\d\d\))\s*$/s;
+  /^\s*(?:\{.*\}|\[.*\]|<.*<\/[a-zA-Z0-9]+>)\s*(gh: (?:HTTP 5\d\d|[^\r\n]+ \(HTTP 5\d\d\)))\s*$/s;
 
 // Typical first-line errors include `HTTP 502: Bad Gateway (...)`, `gh: ...`,
 // `Post "https://api.github.com/graphql": ...`, `fatal: ...`. Untrimmed, so an

@@ -13,6 +13,14 @@ import {
 } from "../plugins/service-status/hooks/lib/services.js";
 
 describe("classify", () => {
+  it("flags a bare gh status after an HTML response body", () => {
+    expect(classify("gh api graphql", "<html>Bad Gateway</html>gh: HTTP 502")).toEqual({
+      outage: true,
+      signal: "http-5xx",
+      evidence: "gh: HTTP 502",
+    });
+  });
+
   it.each([
     ["gh api graphql", '{"message":"Bad Gateway"}'],
     ["gh api repos/acme/app/issues", "<html>Bad Gateway</html>\n"],
