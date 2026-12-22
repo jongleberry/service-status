@@ -13,6 +13,26 @@ import {
 } from "../plugins/service-status/hooks/lib/services.js";
 
 describe("classify", () => {
+  it("flags a bare gh status after an HTML response body", () => {
+    expect(classify("gh api graphql", "<html>Bad Gateway</html>gh: HTTP 502")).toEqual({
+      outage: true,
+      signal: "http-5xx",
+      evidence: "gh: HTTP 502",
+    });
+  });
+
+  it.each([
+    ["gh api graphql", '{"message":"Bad Gateway"}'],
+    ["gh api repos/acme/app/issues", "<html>Bad Gateway</html>\n"],
+  ])("flags the gh diagnostic after a response body for %s", (command, body) => {
+    const diagnostic = "gh: Bad Gateway (HTTP 502)";
+    expect(classify(command, body + diagnostic)).toEqual({
+      outage: true,
+      signal: "http-5xx",
+      evidence: diagnostic,
+    });
+  });
+
   it.each([
     [
       "git push origin main",
@@ -20,6 +40,7 @@ describe("classify", () => {
       "http-5xx",
     ],
     ["git fetch", "fatal: the remote end hung up unexpectedly\nfatal: early EOF", "git-rpc"],
+    ["gh api graphql", "gh: HTTP 502", "http-5xx"],
     ["gh pr view 123", "HTTP 502: Bad Gateway (https://api.github.com/graphql)", "http-5xx"],
     [
       "pnpm install",
@@ -54,6 +75,9 @@ describe("classify", () => {
   });
 
   it.each([
+    ["gh api graphql", '{"body":"gh: Bad Gateway (HTTP 502)"}', "quoted-content"],
+    ["gh api graphql", "Issue body\ngh: Bad Gateway (HTTP 502)", "quoted-content"],
+    ["gh api graphql", "Issue body\nThe page returns HTTP 500", "quoted-content"],
     [
       "git push",
       "fatal: unable to access: Could not resolve host: github.com (Operation not permitted)",
