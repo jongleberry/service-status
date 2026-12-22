@@ -71,10 +71,17 @@ const LOCAL_ONLY_SEGMENT =
 // Commands that print text people wrote: issue and PR bodies, comments, diffs,
 // commit messages, file contents. That text often quotes old errors.
 const CONTENT_READERS =
-  /(?:^|[\s;&|(])(?:gh\s+(?:issue|pr)\s+(?:view|list|diff)|gh\s+search\s+(?:issues|prs|code|commits)|gh\s+api\s+graphql|gh\s+api\b[^;&|\n]*?\/(?:issues|pulls|comments|contents|commits|compare|readme)\b[^;&|\n]*|git(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?|-[pP]))*\s+(?:diff|show|log|blame|grep))(?=$|[\s;&|)])/;
+  /(?:^|[\s;&|(])(?:gh\s+(?:issue|pr)\s+(?:view|list|diff)|gh\s+search\s+(?:issues|prs|code|commits)|git(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?|-[pP]))*\s+(?:diff|show|log|blame|grep))(?=$|[\s;&|)])/;
 
-// A failing gh or git prints its own error instead of the content, so the
-// error is the first output line: `HTTP 502: Bad Gateway (...)`, `gh: ...`,
+const GH_API_READERS =
+  /(?:^|[\s;&|(])(?:gh\s+api\s+graphql|gh\s+api\b[^;&|\n]*?\/(?:issues|pulls|comments|contents|commits|compare|readme)\b[^;&|\n]*)(?=$|[\s;&|)])/;
+
+// gh api can print the response body without a newline before its diagnostic.
+// Require a complete-looking JSON or HTML body and a final, unquoted gh error.
+const GH_API_FAILURE =
+  /^\s*(?:\{.*\}|\[.*\]|<.*<\/[a-zA-Z0-9]+>)\s*(gh: [^\r\n]+ \(HTTP 5\d\d\))\s*$/s;
+
+// Typical first-line errors include `HTTP 502: Bad Gateway (...)`, `gh: ...`,
 // `Post "https://api.github.com/graphql": ...`, `fatal: ...`. Untrimmed, so an
 // indented commit-message or diff line never counts. gh's `HTTP 504: ...
 // (https://...)` shape also counts after a script's own prefix.
@@ -82,15 +89,12 @@ const CLI_ERROR_LINE =
   /^(?:HTTP(?:\/[\d.]+)?:?\s+\d{3}\b|gh: |error: |fatal: |remote: |(?:Get|Post|Put|Patch|Delete|Head) "https?:\/\/|error connecting to )|^\S.*\bHTTP \d{3}: .*\(https?:\/\/[^\s)]+\)$/;
 
 export function isContentReader(command) {
-  return CONTENT_READERS.test(command);
+  return CONTENT_READERS.test(command) || GH_API_READERS.test(command);
 }
 
 // The first non-blank line, after Claude Code's `Exit code N` prefix.
 function firstOutputLine(output) {
-  return output
-    .replace(/^Exit code \d+\n/, "")
-    .split("\n")
-    .find((l) => l.trim() !== "");
+  return output.split("\n").find((l) => l.trim() !== "");
 }
 
 export function isNetworkCommand(command) {
@@ -155,8 +159,13 @@ export function classify(
   let hit = firstMatch(OUTAGE_PATTERNS, output);
   if (!hit) return { outage: false, reason: "no-signal" };
   if (isContentReader(command)) {
-    const first = firstOutputLine(output);
+    const response = output.replace(/^Exit code \d+\n/, "");
+    const first = firstOutputLine(response);
     hit = CLI_ERROR_LINE.test(first) && firstMatch(OUTAGE_PATTERNS, first);
+    if (!hit && GH_API_READERS.test(command)) {
+      const diagnostic = GH_API_FAILURE.exec(response);
+      hit = diagnostic && firstMatch(OUTAGE_PATTERNS, diagnostic[1]);
+    }
     if (!hit) return { outage: false, reason: "quoted-content" };
   }
   const network = isNetworkCommand(command) || runsServiceCli(command);

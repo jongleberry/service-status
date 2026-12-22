@@ -14,6 +14,18 @@ import {
 
 describe("classify", () => {
   it.each([
+    ["gh api graphql", '{"message":"Bad Gateway"}'],
+    ["gh api repos/acme/app/issues", "<html>Bad Gateway</html>\n"],
+  ])("flags the gh diagnostic after a response body for %s", (command, body) => {
+    const diagnostic = "gh: Bad Gateway (HTTP 502)";
+    expect(classify(command, body + diagnostic)).toEqual({
+      outage: true,
+      signal: "http-5xx",
+      evidence: diagnostic,
+    });
+  });
+
+  it.each([
     [
       "git push origin main",
       "error: RPC failed; HTTP 503 curl 22 The requested URL returned error: 503",
@@ -55,6 +67,8 @@ describe("classify", () => {
   });
 
   it.each([
+    ["gh api graphql", '{"body":"gh: Bad Gateway (HTTP 502)"}', "quoted-content"],
+    ["gh api graphql", "Issue body\ngh: Bad Gateway (HTTP 502)", "quoted-content"],
     ["gh api graphql", "Issue body\nThe page returns HTTP 500", "quoted-content"],
     [
       "git push",
