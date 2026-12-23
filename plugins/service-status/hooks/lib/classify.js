@@ -73,6 +73,14 @@ const LOCAL_ONLY_SEGMENT =
 const CONTENT_READERS =
   /(?:^|[\s;&|(])(?:gh\s+(?:issue|pr)\s+(?:view|list|diff)|gh\s+search\s+(?:issues|prs|code|commits)|git(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?|-[pP]))*\s+(?:diff|show|log|blame|grep))(?=$|[\s;&|)])/;
 
+// `gh api` options before `graphql`: values may be quoted, lines may continue.
+const GAP = String.raw`(?:\s|\\\n)`;
+const VALUE = String.raw`(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*'|\\.|[^\s;&|"'\\])+`;
+const GH_API_OPTION = String.raw`(?:-[FHfqXpt]${GAP}*${VALUE}|--(?:field|raw-field|header|hostname|input|jq|method|preview|template|cache)(?:=|${GAP}+)${VALUE}|(?:-i|--(?:include|paginate|silent|slurp|verbose|allow-escape-sequences))(?:=(?:true|false))?)`;
+const GH_API_OPTIONS_FIRST = new RegExp(
+  String.raw`(?:^|[\s;&|(])gh\s+api(?:${GAP}+${GH_API_OPTION})+${GAP}+graphql(?=$|[\s;&|)])`,
+);
+
 const GH_API_READERS =
   /(?:^|[\s;&|(])(?:gh\s+api\s+graphql|gh\s+api\b[^;&|\n]*?\/(?:issues|pulls|comments|contents|commits|compare|readme)\b[^;&|\n]*)(?=$|[\s;&|)])/;
 
@@ -95,6 +103,18 @@ export function isContentReader(command) {
 // The first non-blank line, after Claude Code's `Exit code N` prefix.
 function firstOutputLine(output) {
   return output.split("\n").find((l) => l.trim() !== "");
+}
+
+// Only JSON documents (one per page). gh's failures take many shapes, but all add
+// other text, unless the command sends stderr elsewhere.
+function isJsonReply(command, text) {
+  if (/2>(?!&1)/.test(command)) return false;
+  try {
+    JSON.parse(`[${text.replace(/\}\s*\{/g, "},{")}]`);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function isNetworkCommand(command) {
@@ -158,8 +178,11 @@ export function classify(
   if (blocker) return { outage: false, reason: blocker.id };
   let hit = firstMatch(OUTAGE_PATTERNS, output);
   if (!hit) return { outage: false, reason: "no-signal" };
-  if (isContentReader(command)) {
-    const response = output.replace(/^Exit code \d+\n/, "");
+  const response = output.replace(/^Exit code \d+\n/, "");
+  if (
+    isContentReader(command) ||
+    (GH_API_OPTIONS_FIRST.test(command) && isJsonReply(command, response))
+  ) {
     const first = firstOutputLine(response);
     hit = CLI_ERROR_LINE.test(first) && firstMatch(OUTAGE_PATTERNS, first);
     if (!hit && GH_API_READERS.test(command)) {
