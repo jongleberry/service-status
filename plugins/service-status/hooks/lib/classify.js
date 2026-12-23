@@ -1,5 +1,6 @@
 // Decide whether a failed shell command looks like a third-party outage.
 // Pure functions only: no I/O, so every branch is unit-tested.
+import { ghApiError, isGhApiReader, isGhGraphqlJsonReply } from "./gh-api.js";
 
 // Errors that are almost always the remote side (or the network path to it).
 export const OUTAGE_PATTERNS = [
@@ -73,22 +74,6 @@ const LOCAL_ONLY_SEGMENT =
 const CONTENT_READERS =
   /(?:^|[\s;&|(])(?:gh\s+(?:issue|pr)\s+(?:view|list|diff)|gh\s+search\s+(?:issues|prs|code|commits)|git(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?|-[pP]))*\s+(?:diff|show|log|blame|grep))(?=$|[\s;&|)])/;
 
-// `gh api` options before `graphql`: values may be quoted, lines may continue.
-const GAP = String.raw`(?:\s|\\\n)`;
-const VALUE = String.raw`(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*'|\\.|[^\s;&|"'\\])+`;
-const GH_API_OPTION = String.raw`(?:-[FHfqXpt]${GAP}*${VALUE}|--(?:field|raw-field|header|hostname|input|jq|method|preview|template|cache)(?:=|${GAP}+)${VALUE}|(?:-i|--(?:include|paginate|silent|slurp|verbose|allow-escape-sequences))(?:=(?:true|false))?)`;
-const GH_API_OPTIONS_FIRST = new RegExp(
-  String.raw`(?:^|[\s;&|(])gh\s+api(?:${GAP}+${GH_API_OPTION})+${GAP}+graphql(?=$|[\s;&|)])`,
-);
-
-const GH_API_READERS =
-  /(?:^|[\s;&|(])(?:gh\s+api\s+graphql|gh\s+api\b[^;&|\n]*?\/(?:issues|pulls|comments|contents|commits|compare|readme)\b[^;&|\n]*)(?=$|[\s;&|)])/;
-
-// gh api can print the response body without a newline before its diagnostic.
-// Require a complete-looking JSON or HTML body and a final, unquoted gh error.
-const GH_API_FAILURE =
-  /^\s*(?:\{.*\}|\[.*\]|<.*<\/[a-zA-Z0-9]+>)\s*(gh: (?:HTTP 5\d\d|[^\r\n]+ \(HTTP 5\d\d\)))\s*$/s;
-
 // Typical first-line errors include `HTTP 502: Bad Gateway (...)`, `gh: ...`,
 // `Post "https://api.github.com/graphql": ...`, `fatal: ...`. Untrimmed, so an
 // indented commit-message or diff line never counts. gh's `HTTP 504: ...
@@ -97,24 +82,12 @@ const CLI_ERROR_LINE =
   /^(?:HTTP(?:\/[\d.]+)?:?\s+\d{3}\b|gh: |error: |fatal: |remote: |(?:Get|Post|Put|Patch|Delete|Head) "https?:\/\/|error connecting to )|^\S.*\bHTTP \d{3}: .*\(https?:\/\/[^\s)]+\)$/;
 
 export function isContentReader(command) {
-  return CONTENT_READERS.test(command) || GH_API_READERS.test(command);
+  return CONTENT_READERS.test(command) || isGhApiReader(command);
 }
 
 // The first non-blank line, after Claude Code's `Exit code N` prefix.
 function firstOutputLine(output) {
   return output.split("\n").find((l) => l.trim() !== "");
-}
-
-// Only JSON documents (one per page). gh's failures take many shapes, but all add
-// other text, unless the command sends stderr elsewhere.
-function isJsonReply(command, text) {
-  if (/2>(?!&1)/.test(command)) return false;
-  try {
-    JSON.parse(`[${text.replace(/\}\s*\{/g, "},{")}]`);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export function isNetworkCommand(command) {
@@ -179,15 +152,12 @@ export function classify(
   let hit = firstMatch(OUTAGE_PATTERNS, output);
   if (!hit) return { outage: false, reason: "no-signal" };
   const response = output.replace(/^Exit code \d+\n/, "");
-  if (
-    isContentReader(command) ||
-    (GH_API_OPTIONS_FIRST.test(command) && isJsonReply(command, response))
-  ) {
+  if (isContentReader(command) || isGhGraphqlJsonReply(command, response)) {
     const first = firstOutputLine(response);
     hit = CLI_ERROR_LINE.test(first) && firstMatch(OUTAGE_PATTERNS, first);
-    if (!hit && GH_API_READERS.test(command)) {
-      const diagnostic = GH_API_FAILURE.exec(response);
-      hit = diagnostic && firstMatch(OUTAGE_PATTERNS, diagnostic[1]);
+    if (!hit && isGhApiReader(command)) {
+      const error = ghApiError(command, response);
+      hit = error && firstMatch(OUTAGE_PATTERNS, error);
     }
     if (!hit) return { outage: false, reason: "quoted-content" };
   }
