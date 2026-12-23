@@ -79,9 +79,12 @@ const GAP = String.raw`(?:\s|\\\n)`;
 const VALUE = String.raw`(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*'|\\.|[^\s;&|"'\\])+`;
 const GH_API_OPTION = String.raw`(?:-[FHfqXpt]${GAP}*${VALUE}|--(?:field|raw-field|header|hostname|input|jq|method|preview|template|cache)(?:=|${GAP}+)${VALUE}|(?:-i|--(?:include|paginate|silent|slurp|verbose|allow-escape-sequences))(?:=(?:true|false))?)`;
 
-const GH_API_READERS = new RegExp(
-  String.raw`(?:^|[\s;&|(])(?:gh\s+api(?:${GAP}+${GH_API_OPTION})*${GAP}+graphql|gh\s+api\b[^;&|\n]*?\/(?:issues|pulls|comments|contents|commits|compare|readme)\b[^;&|\n]*)(?=$|[\s;&|)])`,
+const GH_API_OPTIONS_FIRST = new RegExp(
+  String.raw`(?:^|[\s;&|(])gh\s+api(?:${GAP}+${GH_API_OPTION})+${GAP}+graphql(?=$|[\s;&|)])`,
 );
+
+const GH_API_READERS =
+  /(?:^|[\s;&|(])(?:gh\s+api\s+graphql|gh\s+api\b[^;&|\n]*?\/(?:issues|pulls|comments|contents|commits|compare|readme)\b[^;&|\n]*)(?=$|[\s;&|)])/;
 
 // gh api can print the response body without a newline before its diagnostic.
 // Require a complete-looking JSON or HTML body and a final, unquoted gh error.
@@ -102,6 +105,18 @@ export function isContentReader(command) {
 // The first non-blank line, after Claude Code's `Exit code N` prefix.
 function firstOutputLine(output) {
   return output.split("\n").find((l) => l.trim() !== "");
+}
+
+// One or more JSON documents (paginated pages) and nothing else. Options such as
+// --verbose, --paginate or --jq make gh's failures take many shapes, but none of
+// them leaves pure JSON behind.
+function isJsonReply(text) {
+  try {
+    JSON.parse(`[${text.replace(/\}\s*\{/g, "},{")}]`);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function isNetworkCommand(command) {
@@ -165,8 +180,8 @@ export function classify(
   if (blocker) return { outage: false, reason: blocker.id };
   let hit = firstMatch(OUTAGE_PATTERNS, output);
   if (!hit) return { outage: false, reason: "no-signal" };
-  if (isContentReader(command)) {
-    const response = output.replace(/^Exit code \d+\n/, "");
+  const response = output.replace(/^Exit code \d+\n/, "");
+  if (isContentReader(command) || (GH_API_OPTIONS_FIRST.test(command) && isJsonReply(response))) {
     const first = firstOutputLine(response);
     hit = CLI_ERROR_LINE.test(first) && firstMatch(OUTAGE_PATTERNS, first);
     if (!hit && GH_API_READERS.test(command)) {

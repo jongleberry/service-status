@@ -17,8 +17,40 @@ describe("gh api options before the graphql endpoint", () => {
     expect(classify(command, quoted)).toEqual({ outage: false, reason: "quoted-content" });
   });
 
-  it("still flags a real failure", () => {
-    expect(classify("gh api --paginate graphql", "gh: HTTP 502")).toMatchObject({ outage: true });
+  it("ignores quoted errors across paginated pages", () => {
+    const pages = `${quoted}${quoted}\n${quoted}\n`;
+    expect(classify("gh api --paginate graphql", pages)).toMatchObject({ outage: false });
+  });
+
+  // Shapes recorded from gh 2.108.0 against a fake API, trimmed.
+  const trace =
+    '* Request to https://api.github.com/graphql\n< HTTP/1.1 502 Bad Gateway\n\n{\n  "message": "Server Error"\n}\n\n';
+  const html =
+    "<html><head><title>502 Bad Gateway</title></head>\n<body>Bad Gateway</body></html>\n";
+  const jsonError = '{"message":"Server Error"}gh: Server Error (HTTP 502)\n';
+
+  it.each([
+    ["--verbose", `${trace}* Request took 4ms\ngh: Server Error (HTTP 502)\n`],
+    ["--paginate --jq .data.body", `The page returns HTTP 500\n${jsonError}`],
+    [
+      "--paginate --jq .data.body",
+      "The page returns HTTP 500\ninvalid character '<' looking for beginning of value\n",
+    ],
+    ["--paginate", `${quoted}${html}gh: HTTP 502\n`],
+    ["--paginate", `${quoted}${jsonError}`],
+    [
+      "-i --paginate",
+      `HTTP/2.0 200 OK\n\n${quoted}\nHTTP/2.0 502 Bad Gateway\n\n${html}gh: HTTP 502\n`,
+    ],
+    ["--paginate --slurp", `[${quoted},${html}gh: HTTP 502\n]`],
+    [
+      "--paginate",
+      `${quoted}Post "https://api.github.com/graphql": read: connection reset by peer`,
+    ],
+  ])("still flags a failed %s call: %j", (flags, output) => {
+    expect(classify(`gh api ${flags} graphql`, `Exit code 1\n${output}`)).toMatchObject({
+      outage: true,
+    });
   });
 
   it("does not take graphql from a later command", () => {
