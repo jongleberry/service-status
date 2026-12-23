@@ -21,17 +21,23 @@ const GH_API_FAILURE =
 // or connection error on its own line or right after a body. `--slurp` adds a `]`.
 const GH_GRAPHQL_OPTIONS_LAST = /(?:^|[\s;&|(])gh\s+api\s+graphql(?:\s|\\\n)+-/;
 const GH_API_FINAL_ERROR =
-  /(?:^|[\n}\]]|<\/\w+>)(gh: (?:HTTP 5\d\d|[^\r\n]+ \(HTTP 5\d\d\))|(?:Get|Post) "https?:\/\/[^\s"]+": [^\r\n]+?)\s*\]?\s*$/;
+  /(?:^|[}\]]|<\/\w+>)(gh: (?:HTTP 5\d\d|.+ \(HTTP 5\d\d\))|(?:Get|Post) "https?:\/\/[^\s"]+": .+)$/;
 
 export function isGhApiReader(command) {
   return GH_API_READERS.test(command);
+}
+
+// Trimmed here, not in the pattern, where it would backtrack over long space runs.
+function lastLine(text) {
+  const end = text.trimEnd().replace(/\]$/, "").trimEnd();
+  return end.slice(end.lastIndexOf("\n") + 1);
 }
 
 // The error gh printed after a response body, or undefined.
 export function ghApiError(command, text) {
   const match =
     GH_API_FAILURE.exec(text) ??
-    (GH_GRAPHQL_OPTIONS_LAST.test(command) ? GH_API_FINAL_ERROR.exec(text) : null);
+    (GH_GRAPHQL_OPTIONS_LAST.test(command) ? GH_API_FINAL_ERROR.exec(lastLine(text)) : null);
   return match?.[1];
 }
 
