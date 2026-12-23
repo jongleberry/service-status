@@ -73,8 +73,15 @@ const LOCAL_ONLY_SEGMENT =
 const CONTENT_READERS =
   /(?:^|[\s;&|(])(?:gh\s+(?:issue|pr)\s+(?:view|list|diff)|gh\s+search\s+(?:issues|prs|code|commits)|git(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?|-[pP]))*\s+(?:diff|show|log|blame|grep))(?=$|[\s;&|)])/;
 
-const GH_API_READERS =
-  /(?:^|[\s;&|(])(?:gh\s+api\s+graphql|gh\s+api\b[^;&|\n]*?\/(?:issues|pulls|comments|contents|commits|compare|readme)\b[^;&|\n]*)(?=$|[\s;&|)])/;
+// `gh api` options may precede the `graphql` endpoint. A value can be quoted
+// (and span lines), and a backslash-newline can separate words.
+const GAP = String.raw`(?:\s|\\\n)`;
+const VALUE = String.raw`(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*'|\\.|[^\s;&|"'\\])+`;
+const GH_API_OPTION = String.raw`(?:-[FHfqXpt]${GAP}*${VALUE}|--(?:field|raw-field|header|hostname|input|jq|method|preview|template|cache)(?:=|${GAP}+)${VALUE}|(?:-i|--(?:include|paginate|silent|slurp|verbose|allow-escape-sequences))(?:=(?:true|false))?)`;
+
+const GH_API_READERS = new RegExp(
+  String.raw`(?:^|[\s;&|(])(?:gh\s+api(?:${GAP}+${GH_API_OPTION})*${GAP}+graphql|gh\s+api\b[^;&|\n]*?\/(?:issues|pulls|comments|contents|commits|compare|readme)\b[^;&|\n]*)(?=$|[\s;&|)])`,
+);
 
 // gh api can print the response body without a newline before its diagnostic.
 // Require a complete-looking JSON or HTML body and a final, unquoted gh error.
