@@ -73,12 +73,10 @@ const LOCAL_ONLY_SEGMENT =
 const CONTENT_READERS =
   /(?:^|[\s;&|(])(?:gh\s+(?:issue|pr)\s+(?:view|list|diff)|gh\s+search\s+(?:issues|prs|code|commits)|git(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?|-[pP]))*\s+(?:diff|show|log|blame|grep))(?=$|[\s;&|)])/;
 
-// `gh api` options may precede the `graphql` endpoint. A value can be quoted
-// (and span lines), and a backslash-newline can separate words.
+// `gh api` options before `graphql`: values may be quoted, lines may continue.
 const GAP = String.raw`(?:\s|\\\n)`;
 const VALUE = String.raw`(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*'|\\.|[^\s;&|"'\\])+`;
 const GH_API_OPTION = String.raw`(?:-[FHfqXpt]${GAP}*${VALUE}|--(?:field|raw-field|header|hostname|input|jq|method|preview|template|cache)(?:=|${GAP}+)${VALUE}|(?:-i|--(?:include|paginate|silent|slurp|verbose|allow-escape-sequences))(?:=(?:true|false))?)`;
-
 const GH_API_OPTIONS_FIRST = new RegExp(
   String.raw`(?:^|[\s;&|(])gh\s+api(?:${GAP}+${GH_API_OPTION})+${GAP}+graphql(?=$|[\s;&|)])`,
 );
@@ -107,10 +105,10 @@ function firstOutputLine(output) {
   return output.split("\n").find((l) => l.trim() !== "");
 }
 
-// One or more JSON documents (paginated pages) and nothing else. Options such as
-// --verbose, --paginate or --jq make gh's failures take many shapes, but none of
-// them leaves pure JSON behind.
-function isJsonReply(text) {
+// Only JSON documents (one per page). gh's failures take many shapes, but all add
+// other text, unless the command sends stderr elsewhere.
+function isJsonReply(command, text) {
+  if (/2>(?!&1)/.test(command)) return false;
   try {
     JSON.parse(`[${text.replace(/\}\s*\{/g, "},{")}]`);
     return true;
@@ -181,7 +179,10 @@ export function classify(
   let hit = firstMatch(OUTAGE_PATTERNS, output);
   if (!hit) return { outage: false, reason: "no-signal" };
   const response = output.replace(/^Exit code \d+\n/, "");
-  if (isContentReader(command) || (GH_API_OPTIONS_FIRST.test(command) && isJsonReply(response))) {
+  if (
+    isContentReader(command) ||
+    (GH_API_OPTIONS_FIRST.test(command) && isJsonReply(command, response))
+  ) {
     const first = firstOutputLine(response);
     hit = CLI_ERROR_LINE.test(first) && firstMatch(OUTAGE_PATTERNS, first);
     if (!hit && GH_API_READERS.test(command)) {

@@ -53,6 +53,14 @@ describe("gh api options before the graphql endpoint", () => {
     });
   });
 
+  it("still flags a later-page failure whose error line was discarded", () => {
+    const output = `${quoted}{"message":"Server Error"}`;
+    expect(classify("gh api --paginate graphql 2>/dev/null", output)).toMatchObject({
+      outage: true,
+    });
+    expect(classify("gh api --paginate graphql 2>&1", quoted)).toMatchObject({ outage: false });
+  });
+
   it("does not take graphql from a later command", () => {
     expect(classify("gh api user; echo graphql", quoted)).toMatchObject({ outage: true });
   });
