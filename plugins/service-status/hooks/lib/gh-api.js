@@ -23,6 +23,12 @@ const GH_GRAPHQL_OPTIONS_LAST = /(?:^|[\s;&|(])gh\s+api\s+graphql(?:\s|\\\n)+-/;
 const GH_API_FINAL_ERROR =
   /(?:^|[}\]]|<\/\w+>)(gh: (?:HTTP 5\d\d|.+ \(HTTP 5\d\d\))|(?:Get|Post) "https?:\/\/[^\s"]+": .+)$/;
 
+// A plain-text error body can end right before gh's error, with no newline.
+const GH_API_PLAIN_TEXT_ERROR = /(gh: HTTP 5\d\d)$/;
+
+// Claude Code's prefix for a command that failed.
+const EXIT_CODE = /^Exit code \d+\n/;
+
 export function isGhApiReader(command) {
   return GH_API_READERS.test(command);
 }
@@ -33,11 +39,22 @@ function lastLine(text) {
   return end.slice(end.lastIndexOf("\n") + 1);
 }
 
-// The error gh printed after a response body, or undefined.
-export function ghApiError(command, text) {
+export function withoutExitCode(output) {
+  return output.replace(EXIT_CODE, "");
+}
+
+// The error gh printed after a response body, or undefined. Text people wrote can
+// end by quoting such an error, so the loosest shapes count only when the command
+// is known to have failed.
+export function ghApiError(command, output) {
+  if (!isGhApiReader(command) && !GH_API_OPTIONS_FIRST.test(command)) return undefined;
+  const text = withoutExitCode(output);
+  const failed = EXIT_CODE.test(output);
+  const last = lastLine(text);
   const match =
     GH_API_FAILURE.exec(text) ??
-    (GH_GRAPHQL_OPTIONS_LAST.test(command) ? GH_API_FINAL_ERROR.exec(lastLine(text)) : null);
+    (failed || GH_GRAPHQL_OPTIONS_LAST.test(command) ? GH_API_FINAL_ERROR.exec(last) : null) ??
+    (failed ? GH_API_PLAIN_TEXT_ERROR.exec(last) : null);
   return match?.[1];
 }
 

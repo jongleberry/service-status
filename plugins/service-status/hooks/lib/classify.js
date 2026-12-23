@@ -1,6 +1,6 @@
 // Decide whether a failed shell command looks like a third-party outage.
 // Pure functions only: no I/O, so every branch is unit-tested.
-import { ghApiError, isGhApiReader, isGhGraphqlJsonReply } from "./gh-api.js";
+import { ghApiError, isGhApiReader, isGhGraphqlJsonReply, withoutExitCode } from "./gh-api.js";
 
 // Errors that are almost always the remote side (or the network path to it).
 export const OUTAGE_PATTERNS = [
@@ -27,17 +27,23 @@ export const OUTAGE_PATTERNS = [
     re: /temporarily unavailable|please try again later|try again in a few minutes/i,
   },
   { id: "dns", re: /Could not resolve host|\bEAI_AGAIN\b|getaddrinfo ENOTFOUND|no such host/i },
+  // Only Go's request error: a bare EOF is usually a local parse error.
+  { id: "conn-eof", re: /\b(?:Get|Post) "https?:\/\/[^\s"]+": (?:unexpected )?EOF\b/ },
 ];
 
 // Look like outages but are not: the local sandbox, auth, missing resources,
-// or the caller's own rate limit. Any of these suppresses the nudge.
+// or the caller's own rate limit. Any of these suppresses the nudge. After an
+// outage error from gh api, only `anywhere` patterns count outside that error: the
+// reply can quote the rest.
 export const NOT_OUTAGE_PATTERNS = [
   {
     id: "sandbox",
+    anywhere: true,
     re: /Operation not permitted|sandbox proxy|sandbox_violations|sandbox-exec|blocked by (?:the )?(?:sandbox|network allowlist|proxy)|denied by (?:the )?(?:sandbox|proxy)|Network access (?:is )?(?:denied|blocked)/i,
   },
   {
     id: "proxy-refusal",
+    anywhere: true,
     re: /CONNECT tunnel failed, response 403|Proxy CONNECT aborted|Received HTTP code 403 from proxy/i,
   },
   {
@@ -58,6 +64,8 @@ export const NOT_OUTAGE_PATTERNS = [
   },
   { id: "rate-limit", re: /rate limit exceeded|secondary rate limit|\b429\b|Too Many Requests/i },
 ];
+
+const ANYWHERE_PATTERNS = NOT_OUTAGE_PATTERNS.filter((p) => p.anywhere);
 
 // CLIs that talk to remote services. A local failure (tsc, vitest) that merely
 // prints "timeout" should not trigger.
@@ -147,18 +155,18 @@ export function classify(
   runsServiceCli = () => false,
 ) {
   if (!output) return { outage: false, reason: "no-output" };
-  const blocker = firstMatch(NOT_OUTAGE_PATTERNS, output);
+  const error = ghApiError(command, output);
+  const errorHit = error && firstMatch(OUTAGE_PATTERNS, error);
+  const blocker = errorHit
+    ? (firstMatch(ANYWHERE_PATTERNS, output) ?? firstMatch(NOT_OUTAGE_PATTERNS, error))
+    : firstMatch(NOT_OUTAGE_PATTERNS, output);
   if (blocker) return { outage: false, reason: blocker.id };
-  let hit = firstMatch(OUTAGE_PATTERNS, output);
+  let hit = errorHit || firstMatch(OUTAGE_PATTERNS, output);
   if (!hit) return { outage: false, reason: "no-signal" };
-  const response = output.replace(/^Exit code \d+\n/, "");
-  if (isContentReader(command) || isGhGraphqlJsonReply(command, response)) {
+  const response = withoutExitCode(output);
+  if (!errorHit && (isContentReader(command) || isGhGraphqlJsonReply(command, response))) {
     const first = firstOutputLine(response);
     hit = CLI_ERROR_LINE.test(first) && firstMatch(OUTAGE_PATTERNS, first);
-    if (!hit && isGhApiReader(command)) {
-      const error = ghApiError(command, response);
-      hit = error && firstMatch(OUTAGE_PATTERNS, error);
-    }
     if (!hit) return { outage: false, reason: "quoted-content" };
   }
   const network = isNetworkCommand(command) || runsServiceCli(command);
