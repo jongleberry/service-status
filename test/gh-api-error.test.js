@@ -129,6 +129,9 @@ describe("gh api graphql with trailing options and no exit code", () => {
     `gh api graphql \\\n  ${query} \\\n  --paginate`,
     'gh api graphql -f query="query { a(b: \\"c\\") | d }" --paginate',
     `cat query.graphql; gh api graphql ${query}`,
+    "gh api graphql --paginate;",
+    "gh api graphql --paginate 2>&1 | tail -q -n 5",
+    "grep -q needle notes.md; gh api graphql --paginate",
   ])("flags an error after the JSON that %s prints", (command) => {
     for (const error of errors) {
       expect(classify(command, `${quoted}${error}\n`)).toMatchObject({
@@ -136,5 +139,10 @@ describe("gh api graphql with trailing options and no exit code", () => {
         evidence: error,
       });
     }
+  });
+
+  it("reads a command with a long run of spaces without stalling", () => {
+    const command = `gh api graphql --paginate${" ".repeat(300_000)}&& cat notes.md`;
+    expect(classify(command, `We saw this:\n${errors[0]}`)).toMatchObject({ outage: false });
   });
 });
