@@ -53,6 +53,17 @@ describe("connections closed without a reply", () => {
     });
   });
 
+  it.each(["Put", "Patch", "Delete", "Head"])("flags a %s request that ends in EOF", (method) => {
+    const error = `${method} "https://api.github.com/repos/o/r/contents/f": EOF`;
+    const command = `gh api repos/o/r/contents/f --method ${method.toUpperCase()}`;
+    expect(classify(command, `Exit code 1\n${error}`)).toEqual({
+      outage: true,
+      signal: "conn-eof",
+      evidence: error,
+    });
+    expect(classify(command, `Exit code 1\n${quoted}${error}`)).toMatchObject({ outage: true });
+  });
+
   it.each([
     ["gh api user --input body.json", "unexpected EOF"],
     ["docker build .", "failed to parse Dockerfile: EOF"],
@@ -86,5 +97,52 @@ describe("gh api errors that need a failed command", () => {
     "We saw gh: HTTP 502\njq: error: cannot iterate over null",
   ])("ignores a failed call whose last line is another error: %j", (output) => {
     expect(classify(rest, `Exit code 1\n${output}`)).toMatchObject({ outage: false });
+  });
+});
+
+describe("gh api graphql with trailing options and no exit code", () => {
+  const errors = ["gh: Server Error (HTTP 502)", `${post}: EOF`];
+  const query = `-f query='query { a | b; c }'`;
+
+  // `--jq` and `--template` print text raw, and so can a later command.
+  it.each([
+    "gh api graphql --jq .data.body",
+    `gh api graphql ${query} -q .data.body`,
+    `gh api graphql ${query} -iq.data.body`,
+    "gh api graphql --paginate --template '{{.data.body}}'",
+    "gh api graphql --paginate -t '{{.data.body}}'",
+    "gh api graphql --paginate | jq -r .data.body",
+    "gh api graphql --paginate > reply.json; cat notes.md",
+    "gh api graphql --paginate > reply.json\ncat notes.md",
+  ])("ignores a quoted error that ends the output of %s", (command) => {
+    for (const error of errors) {
+      for (const text of ["We saw this:", "See localhost, HTTP 500:"]) {
+        expect(classify(command, `${text}\n${error}\n`)).toMatchObject({ outage: false });
+      }
+    }
+  });
+
+  // Codex sends no exit code, and a pipe hides it.
+  it.each([
+    "gh api graphql --paginate",
+    `gh api graphql ${query} --paginate 2>&1 | tail -5`,
+    `gh api graphql \\\n  ${query} \\\n  --paginate`,
+    'gh api graphql -f query="query { a(b: \\"c\\") | d }" --paginate',
+    `cat query.graphql; gh api graphql ${query}`,
+    "gh api graphql --paginate;",
+    "gh api graphql --paginate 2>&1 | tail -q -n 5",
+    "grep -q needle notes.md; gh api graphql --paginate",
+  ])("flags an error after the JSON that %s prints", (command) => {
+    for (const error of errors) {
+      expect(classify(command, `${quoted}${error}\n`)).toMatchObject({
+        outage: true,
+        evidence: error,
+      });
+    }
+  });
+
+  it("reads a command with a long run of spaces without stalling", () => {
+    const command = `gh api graphql --paginate${" ".repeat(300_000)}&& cat notes.md`;
+    expect(classify(command, `We saw this:\n${errors[0]}`)).toMatchObject({ outage: false });
   });
 });

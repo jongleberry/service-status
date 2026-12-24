@@ -28,7 +28,10 @@ export const OUTAGE_PATTERNS = [
   },
   { id: "dns", re: /Could not resolve host|\bEAI_AGAIN\b|getaddrinfo ENOTFOUND|no such host/i },
   // Only Go's request error: a bare EOF is usually a local parse error.
-  { id: "conn-eof", re: /\b(?:Get|Post) "https?:\/\/[^\s"]+": (?:unexpected )?EOF\b/ },
+  {
+    id: "conn-eof",
+    re: /\b(?:Get|Post|Put|Patch|Delete|Head) "https?:\/\/[^\s"]+": (?:unexpected )?EOF\b/,
+  },
 ];
 
 // Look like outages but are not: the local sandbox, auth, missing resources,
