@@ -33,4 +33,5 @@ Rules:
 - The hook (`plugins/service-status/hooks/`) must stay dependency-free, network-free and fast. It runs after every Bash call.
 - Precision matters more than recall. Every new pattern needs a case in `test/fixtures/mined-cases.json` or `test/classify.test.js`, and lookalikes (sandbox, auth, 404, rate limits, mocked 500s) must stay quiet.
 - `pnpm check` must pass with 100% coverage.
+- Don't add a `version` to `plugins/service-status/.claude-plugin/plugin.json`. Claude Code would keep installed copies on the old code until the version changed. Without one, it treats each commit on `main` as an update.
 - For skill wording changes, run the evals (see [`plugins/service-status/evals/README.md`](plugins/service-status/evals/README.md)).

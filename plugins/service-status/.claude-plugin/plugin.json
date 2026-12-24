@@ -1,7 +1,6 @@
 {
   "name": "service-status",
   "description": "Recognize third-party outages (GitHub, npm, AI APIs, clouds) and check status pages cheaply instead of debugging code that isn't broken",
-  "version": "0.1.0",
   "author": {
     "name": "Jonathan Ong"
   },
