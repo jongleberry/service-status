@@ -24,17 +24,19 @@ const GH_API_FINAL_ERROR =
 
 // Such a call as the last command, or piped only to `head` or `tail`, prints JSON.
 // Newlines inside JSON strings are escaped, so quoted text cannot end the output
-// with a line that looks like gh's error. Matched with lines joined, heredoc bodies
-// removed, quoted values blanked and the ends trimmed: a `\s*` before `$` would
-// backtrack over long space runs.
+// with a line that looks like gh's error. Matched on `unquoted` text with the ends
+// trimmed: a `\s*` before `$` would backtrack over long space runs.
 const GH_GRAPHQL_OPTIONS_LAST =
   /(?:^|[\s;&|(])(gh\s+api\s+graphql(?=\s+-)(?:>&\d|[^;&|\n])*)(?:\|\s*(?:head|tail)\b[^;&|\n]*)*;?$/;
-const QUOTED_VALUE = /"(?:\\[\s\S]|[^"\\])*"|'[^']*'/g;
 // `--jq` and `--template` print strings raw, so quoted text can end the output.
 const RAW_TEXT_OPTION = /\s(?:-i?[qt]|--(?:jq|template)\b)/;
-// Stdout sent to a file or dropped: not `2>`, `>&2` or `--silent=false`.
-const NO_REPLY = /(?<!\s[02-9]|>)>(?!&\d)|\s--silent\b(?!=false)/;
-const HEREDOC = /(?<!<)<<(-?)[ \t]*(["']?)\\?([^\s;&|<>()"'\\]+)\2/g;
+const SILENT_OPTION = /\s--silent\b(?!=false)/;
+// Stdout sent to a file: not `2>` or `>&2`.
+const STDOUT_TO_FILE = /(?<!\s(?!1>)\d+|>)>(?!&\d)/;
+
+// A quoted value, an escaped character, a heredoc operator or a line end.
+const SHELL_TOKEN =
+  /"(?:\\[\s\S]|[^"\\])*"|'[^']*'|\\[\s\S]|(?<!<)<<(-?)[ \t]*(["']?)\\?([^\s;&|<>()"'\\]+)\2|\n/g;
 
 // A plain-text error body can end right before gh's error, with no newline.
 const GH_API_PLAIN_TEXT_ERROR = /(gh: HTTP 5\d\d)$/;
@@ -56,27 +58,55 @@ export function withoutExitCode(output) {
   return output.replace(EXIT_CODE, "");
 }
 
-// Drops heredoc bodies and terminators. A heredoc that never ends may be other
-// text that contains `<<`, so the command is then left as it is.
-function withoutHeredocs(command) {
-  const kept = [];
-  let open = [];
-  for (const line of command.split("\n")) {
-    if (open.length > 0) {
-      const [, dash, , word] = open[0];
-      if ((dash ? line.replace(/^\t+/, "") : line) === word) open.shift();
-    } else {
-      kept.push(line);
-      open = [...line.matchAll(HEREDOC)];
-    }
+// Where the heredocs opened on the line before `start` end, or -1 if one never does.
+function heredocsEnd(command, start, heredocs) {
+  let at = start;
+  for (const { tabs, word } of heredocs) {
+    let line;
+    do {
+      if (at >= command.length) return -1;
+      const end = command.indexOf("\n", at);
+      line = command.slice(at, end === -1 ? undefined : end);
+      at = end === -1 ? command.length : end + 1;
+    } while ((tabs ? line.replace(/^\t+/, "") : line) !== word);
   }
-  return open.length > 0 ? command : kept.join("\n");
+  return at;
+}
+
+// The command with continued lines joined, quoted values and escaped characters
+// blanked, and heredoc bodies removed. After a heredoc that never ends, which may be
+// other syntax such as `1<<n`, the rest is kept.
+function unquoted(command) {
+  const tokens = new RegExp(SHELL_TOKEN);
+  let text = "";
+  let at = 0;
+  let heredocs = [];
+  let ended = true;
+  for (let token = tokens.exec(command); token; token = tokens.exec(command)) {
+    const [value, dash, , word] = token;
+    text += command.slice(at, token.index);
+    if (word) {
+      heredocs.push({ tabs: dash !== "", word });
+      text += "<<''";
+    } else if (value === "\n") {
+      const end = ended ? heredocsEnd(command, tokens.lastIndex, heredocs) : -1;
+      ended = end !== -1;
+      if (ended) tokens.lastIndex = end;
+      heredocs = [];
+      text += "\n";
+    } else {
+      text += value === "\\\n" ? " " : "''";
+    }
+    at = tokens.lastIndex;
+  }
+  return text + command.slice(at);
 }
 
 function printsGraphqlJson(command) {
-  const shell = withoutHeredocs(command.replace(/\\\n/g, " "));
-  const match = GH_GRAPHQL_OPTIONS_LAST.exec(shell.replace(QUOTED_VALUE, "''").trim());
-  return match !== null && !RAW_TEXT_OPTION.test(match[1]) && !NO_REPLY.test(match[0]);
+  const match = GH_GRAPHQL_OPTIONS_LAST.exec(unquoted(command).trim());
+  if (!match) return false;
+  const [pipeline, call] = match;
+  return !RAW_TEXT_OPTION.test(call) && !SILENT_OPTION.test(call) && !STDOUT_TO_FILE.test(pipeline);
 }
 
 // The error gh printed after a response body, or undefined. Text people wrote can

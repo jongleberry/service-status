@@ -117,6 +117,8 @@ describe("gh api graphql with trailing options and no exit code", () => {
     "gh api graphql --paginate -F query=@- <<EOF\nquery { a }\nEOF\ncat notes.md",
     "gh api graphql -F query=@- <<EOF \\\n  --jq .data.body\nquery { a }\nEOF",
     "gh api graphql --paginate -F query=@- <<EOF\nquery { a }\ncat notes.md",
+    "gh api graphql -f query='{ a(b: \"<<EOF\") }'\ncat <<'EOF'\nnote\nEOF",
+    "gh api graphql -F n=$((1<<n))\ncat notes.md\ncat <<EOF\nnote\nEOF",
   ])("ignores a quoted error that ends the output of %s", (command) => {
     for (const error of errors) {
       for (const text of ["We saw this:", "See localhost, HTTP 500:"]) {
@@ -143,6 +145,10 @@ describe("gh api graphql with trailing options and no exit code", () => {
     "gh api graphql --silent=false --paginate 2>/dev/null",
     "gh api graphql --paginate 2>> errors.log",
     "gh api graphql --paginate >&2",
+    "gh api graphql --paginate 10>/dev/null",
+    "gh api graphql --paginate -f q=stars:\\>100",
+    "gh api graphql --paginate | tail --silent",
+    "gh api graphql --paginate -F query=@- <<'EOF'\nquery { a } # C:\\\nEOF",
   ])("flags an error after the JSON that %s prints", (command) => {
     for (const error of errors) {
       expect(classify(command, `${quoted}${error}\n`)).toMatchObject({
