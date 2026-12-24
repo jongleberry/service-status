@@ -24,13 +24,17 @@ const GH_API_FINAL_ERROR =
 
 // Such a call as the last command, or piped only to `head` or `tail`, prints JSON.
 // Newlines inside JSON strings are escaped, so quoted text cannot end the output
-// with a line that looks like gh's error. Matched with quoted values blanked and
-// the ends trimmed: a `\s*` before `$` would backtrack over long space runs.
+// with a line that looks like gh's error. Matched with lines joined, heredoc bodies
+// removed, quoted values blanked and the ends trimmed: a `\s*` before `$` would
+// backtrack over long space runs.
 const GH_GRAPHQL_OPTIONS_LAST =
-  /(?:^|[\s;&|(])(gh\s+api\s+graphql(?=(?:\s|\\\n)+-)(?:\\\n|>&\d|[^;&|\n])*)(?:\|\s*(?:head|tail)\b[^;&|\n]*)*;?$/;
+  /(?:^|[\s;&|(])(gh\s+api\s+graphql(?=\s+-)(?:>&\d|[^;&|\n])*)(?:\|\s*(?:head|tail)\b[^;&|\n]*)*;?$/;
 const QUOTED_VALUE = /"(?:\\[\s\S]|[^"\\])*"|'[^']*'/g;
 // `--jq` and `--template` print strings raw, so quoted text can end the output.
 const RAW_TEXT_OPTION = /\s(?:-i?[qt]|--(?:jq|template)\b)/;
+// Stdout sent to a file or dropped: not `2>`, `>&2` or `--silent=false`.
+const NO_REPLY = /(?<!\s[02-9]|>)>(?!&\d)|\s--silent\b(?!=false)/;
+const HEREDOC = /(?<!<)<<(-?)[ \t]*(["']?)\\?([^\s;&|<>()"'\\]+)\2/g;
 
 // A plain-text error body can end right before gh's error, with no newline.
 const GH_API_PLAIN_TEXT_ERROR = /(gh: HTTP 5\d\d)$/;
@@ -52,9 +56,27 @@ export function withoutExitCode(output) {
   return output.replace(EXIT_CODE, "");
 }
 
+// Drops heredoc bodies and terminators. A heredoc that never ends may be other
+// text that contains `<<`, so the command is then left as it is.
+function withoutHeredocs(command) {
+  const kept = [];
+  let open = [];
+  for (const line of command.split("\n")) {
+    if (open.length > 0) {
+      const [, dash, , word] = open[0];
+      if ((dash ? line.replace(/^\t+/, "") : line) === word) open.shift();
+    } else {
+      kept.push(line);
+      open = [...line.matchAll(HEREDOC)];
+    }
+  }
+  return open.length > 0 ? command : kept.join("\n");
+}
+
 function printsGraphqlJson(command) {
-  const call = GH_GRAPHQL_OPTIONS_LAST.exec(command.replace(QUOTED_VALUE, "''").trim())?.[1];
-  return call !== undefined && !RAW_TEXT_OPTION.test(call);
+  const shell = withoutHeredocs(command.replace(/\\\n/g, " "));
+  const match = GH_GRAPHQL_OPTIONS_LAST.exec(shell.replace(QUOTED_VALUE, "''").trim());
+  return match !== null && !RAW_TEXT_OPTION.test(match[1]) && !NO_REPLY.test(match[0]);
 }
 
 // The error gh printed after a response body, or undefined. Text people wrote can
