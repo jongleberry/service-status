@@ -103,7 +103,9 @@ describe("gh api options after the graphql endpoint", () => {
 
   it("classifies an error line with a long run of spaces without stalling", () => {
     const output = `The page returns HTTP 500\n${dropped}${" ".repeat(19_000)}x`;
-    expect(classify("gh api graphql --jq .data.body", output)).toMatchObject({ outage: true });
+    expect(classify("gh api graphql --jq .data.body", `Exit code 1\n${output}`)).toMatchObject({
+      outage: true,
+    });
   });
 
   it.each([
